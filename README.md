@@ -24,6 +24,20 @@ Or, from a clone of this repo:
 pi install .
 ```
 
+### Pi host dependencies
+
+The extension runs inside your existing Pi installation. Installing the extension leaves Pi's dependencies in place. For example, an npm install of Pi 0.99.2 includes affected versions of `cross-spawn` (7.0.6) and `ws` (8.21.0).
+
+If you manage Pi in a local pnpm project, add these entries to the host project's `pnpm-workspace.yaml`. This configuration was tested with Pi 0.99.2 and pnpm 10.14.0.
+
+```yaml
+overrides:
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
+  "ws@>=8.0.0 <8.23.0": 8.23.1
+```
+
+Run `pnpm install` in that project. Use `pnpm why cross-spawn` and `pnpm why ws` to check the installed versions, then start that copy of Pi with `pnpm exec pi`.
+
 ---
 
 ## Configuration
