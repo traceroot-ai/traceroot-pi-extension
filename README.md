@@ -32,8 +32,8 @@ If you manage Pi in a local pnpm project, add these entries to the host project'
 
 ```yaml
 overrides:
-  "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
-  "ws@>=8.0.0 <8.23.0": 8.23.1
+  'cross-spawn@>=7.0.0 <7.1.0': 7.1.2
+  'ws@>=8.0.0 <8.23.0': 8.23.1
 ```
 
 Run `pnpm install` in that project. Use `pnpm why cross-spawn` and `pnpm why ws` to check the installed versions, then start that copy of Pi with `pnpm exec pi`.
