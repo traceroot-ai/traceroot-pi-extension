@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import http, { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { diag } from '@opentelemetry/api';
 import {
   batchProcessorOptions,
   buildExporterHeaders,
   diagLoggerFor,
+  exportAgent,
   exporterTimeoutMillis,
   initTracing,
 } from './provider.ts';
@@ -185,4 +189,92 @@ test('OTEL_BSP_* env vars win over the built-in batch tuning', () => {
     );
     assert.ok(typeof options.maxQueueSize === 'number', 'untouched options keep their tuning');
   });
+});
+
+// ---------------------------------------------------------------------------
+// Connection errors are final: a retry would keep pi open at exit while the backend is down
+// ---------------------------------------------------------------------------
+
+// Starts a local server that drops every connection without replying, or answers 200 when `reply`
+// is set, and points a provider at it.
+async function localServer(reply = false) {
+  let requests = 0;
+  const server = createServer((req, res) => {
+    requests += 1;
+    if (reply) req.resume().on('end', () => res.end());
+    else req.socket.destroy();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  return {
+    config: resolve({ enabled: true, token: 't', otlpEndpoint: `http://127.0.0.1:${port}/x` }),
+    requests: () => requests,
+    close: () => new Promise((done) => server.close(done)),
+  };
+}
+
+test('a refused connection is logged with its cause at once, not retried', async () => {
+  const server = await localServer();
+  await server.close();
+  const savedEnv = { ...process.env };
+  process.env.OTEL_BSP_SCHEDULE_DELAY = '10';
+  const log: string[] = [];
+  const { tracer, provider } = initTracing(server.config, (_level, message) => log.push(message));
+  try {
+    tracer.startSpan('s').end();
+    // The exporter waits at least 800 ms before a retry and logs nothing until it gives up.
+    await new Promise((done) => setTimeout(done, 600));
+    assert.match(log.join('\n'), /ECONNREFUSED/);
+  } finally {
+    restoreEnv(savedEnv);
+    diag.disable();
+    await provider.shutdown().catch(() => undefined);
+  }
+});
+
+test('a connection dropped without a reply is not retried', async () => {
+  const server = await localServer();
+  const { tracer, provider } = initTracing(server.config);
+  try {
+    tracer.startSpan('s').end();
+    await provider.shutdown().catch(() => undefined);
+    assert.equal(server.requests(), 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('tracing still starts and delivers spans when Node has no addRequest to hook', async (t) => {
+  // Node's own client needs the method, so it is hidden from the first lookup only: ours.
+  const proto = http.Agent.prototype;
+  const original = Object.getOwnPropertyDescriptor(proto, 'addRequest');
+  assert.ok(original);
+  let lookups = 0;
+  Object.defineProperty(proto, 'addRequest', {
+    configurable: true,
+    get: () => (++lookups === 1 ? undefined : original.value),
+  });
+  t.after(() => Object.defineProperty(proto, 'addRequest', original));
+  const server = await localServer(true);
+  const { tracer, provider } = initTracing(server.config);
+  try {
+    tracer.startSpan('s').end();
+    await provider.shutdown();
+    assert.ok(lookups > 1, 'both the extension and Node looked the method up');
+    assert.equal(server.requests(), 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('an error whose code cannot be cleared does not throw from the request', (t) => {
+  const proto = http.Agent.prototype as unknown as { addRequest(): void };
+  t.mock.method(proto, 'addRequest', () => {});
+  const agent = exportAgent('http:') as unknown as { addRequest(req: EventEmitter): void };
+  for (const err of [Object.freeze(Object.assign(new Error('x'), { code: 'E' })), null, 'text']) {
+    const req = new EventEmitter();
+    agent.addRequest(req);
+    assert.equal(req.listenerCount('error'), 1);
+    assert.doesNotThrow(() => req.emit('error', err));
+  }
 });
