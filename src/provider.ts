@@ -2,9 +2,11 @@
 //
 // The OTLP/proto exporter + BatchSpanProcessor are the single source of truth for
 // export. Spans are sent directly over OTLP; there is no separate SDK dependency.
+import http from 'node:http';
+import https from 'node:https';
 import { diag, DiagLogLevel, type DiagLogger, type Tracer } from '@opentelemetry/api';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
-import { Resource } from '@opentelemetry/resources';
+import { defaultResource, resourceFromAttributes } from '@opentelemetry/resources';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { safeJsonTruncate } from './json.ts';
@@ -92,12 +94,39 @@ export function buildExporterHeaders(config: TracerootPiConfig): Record<string, 
   return config.token ? { Authorization: `Bearer ${config.token}` } : {};
 }
 
+// OTel 2.x retries connection errors until the request timeout, and the retry timers keep pi open
+// for seconds at exit when the backend is down. Without its code the exporter treats a connection
+// error as final and fails at once, as it did on 1.x. The listener goes on the request, because a
+// dropped connection never reaches the socket's own error event.
+//
+// `addRequest` is an internal Node API. If a Node release drops it, the plain agent is used and
+// the only cost is the slower exit.
+export function exportAgent(protocol: string): http.Agent {
+  const agent: http.Agent & {
+    addRequest?: (req: http.ClientRequest, ...rest: unknown[]) => void;
+  } = new (protocol === 'https:' ? https : http).Agent({ keepAlive: true });
+  const { addRequest } = agent;
+  if (typeof addRequest !== 'function') return agent;
+  agent.addRequest = (req, ...rest) => {
+    req.once('error', (err: NodeJS.ErrnoException) => {
+      try {
+        err.code = undefined;
+      } catch {
+        // Not an object, or a read-only code: the export is retried, as OTel does by default.
+      }
+    });
+    addRequest.call(agent, req, ...rest);
+  };
+  return agent;
+}
+
 export function initTracing(config: TracerootPiConfig, diagSink?: DiagSink): Tracing {
   if (diagSink) diag.setLogger(diagLoggerFor(diagSink), DiagLogLevel.WARN);
   const exporter = new OTLPTraceExporter({
     url: config.otlpEndpoint,
     headers: buildExporterHeaders(config),
     timeoutMillis: exporterTimeoutMillis(),
+    httpAgentOptions: exportAgent,
   });
 
   const resourceAttrs: Record<string, string> = {
@@ -112,7 +141,7 @@ export function initTracing(config: TracerootPiConfig, diagSink?: DiagSink): Tra
   const provider = new NodeTracerProvider({
     // Merge over the SDK defaults so telemetry.sdk.* identity attributes are present;
     // our explicit service/env/project attributes win on conflict.
-    resource: Resource.default().merge(new Resource(resourceAttrs)),
+    resource: defaultResource().merge(resourceFromAttributes(resourceAttrs)),
     spanLimits: {
       // Raise the default 128-attribute cap: a session span carries base attribution
       // plus one attribute per additionalMetadata key, and once past the cap the SDK
