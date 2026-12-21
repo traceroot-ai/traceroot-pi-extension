@@ -19,12 +19,18 @@ interface ContentBlock {
   text?: string;
   toolName?: string;
   name?: string;
+  arguments?: unknown;
   args?: unknown;
   input?: unknown;
 }
 
 // content: string | (TextContent | toolCall | image)[] -> readable string.
-export function renderMessageContent(content: unknown, maxChars: number): string {
+// Tool-call arguments are left out when includeToolArgs is false (captureToolIo is off).
+export function renderMessageContent(
+  content: unknown,
+  maxChars: number,
+  includeToolArgs = true,
+): string {
   if (content == null) return '';
   if (typeof content === 'string') return truncateString(content, maxChars);
   if (!Array.isArray(content)) return safeJsonTruncate(content, maxChars);
@@ -43,7 +49,11 @@ export function renderMessageContent(content: unknown, maxChars: number): string
       parts.push(block.text);
     } else if (block.type === 'toolCall') {
       const name = block.toolName ?? block.name ?? 'tool';
-      parts.push(`[tool_call: ${name} ${safeJsonTruncate(block.args ?? block.input, 600)}]`);
+      // pi puts the arguments under `arguments`; the other names cover other shapes.
+      const args = includeToolArgs
+        ? safeJsonTruncate(block.arguments ?? block.args ?? block.input, 600)
+        : '';
+      parts.push(args ? `[tool_call: ${name} ${args}]` : `[tool_call: ${name}]`);
     } else if (block.type) {
       parts.push(`[${block.type}]`);
     }
@@ -62,11 +72,17 @@ export function renderToolResult(result: unknown, maxChars: number): string {
 }
 
 // The last assistant message's text from an agent_end messages[] array.
-export function lastAssistantText(messages: unknown, maxChars: number): string {
+export function lastAssistantText(
+  messages: unknown,
+  maxChars: number,
+  includeToolArgs = true,
+): string {
   if (!Array.isArray(messages)) return '';
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i] as { role?: string; content?: unknown } | null;
-    if (m && m.role === 'assistant') return renderMessageContent(m.content, maxChars);
+    if (m && m.role === 'assistant') {
+      return renderMessageContent(m.content, maxChars, includeToolArgs);
+    }
   }
   return '';
 }
