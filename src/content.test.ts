@@ -25,6 +25,22 @@ test('renderMessageContent summarizes tool-call blocks', () => {
   );
 });
 
+// The block shape pi-ai emits: { type: 'toolCall', id, name, arguments }.
+const PI_TOOL_CALL = {
+  type: 'toolCall',
+  id: 'call_1',
+  name: 'bash',
+  arguments: { command: 'ls' },
+};
+
+test('renderMessageContent includes the arguments of a pi tool call', () => {
+  assert.equal(renderMessageContent([PI_TOOL_CALL], 200), '[tool_call: bash {"command":"ls"}]');
+});
+
+test('renderMessageContent leaves tool arguments out when asked to', () => {
+  assert.equal(renderMessageContent([PI_TOOL_CALL], 200, false), '[tool_call: bash]');
+});
+
 test('renderMessageContent truncates with an ellipsis', () => {
   assert.equal(renderMessageContent('abcdef', 3), 'abc…');
 });

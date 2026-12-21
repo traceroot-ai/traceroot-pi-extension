@@ -168,6 +168,7 @@ export function registerLlm(rt: Runtime): void {
       const outputText = renderMessageContent(
         (message as { content?: unknown }).content,
         IO_LIMITS.llmOutput,
+        config.captureToolIo,
       );
       if (outputText) {
         setAttr(entry.span, 'traceroot.span.output', outputText);

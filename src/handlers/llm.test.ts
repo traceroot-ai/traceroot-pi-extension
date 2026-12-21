@@ -331,3 +331,21 @@ test('turn_start opens the LLM span under the session context', async () => {
   assert.equal(firstSpan(spans).attrs['traceroot.pi.turn_index'], 3);
   assert.equal(firstSpan(spans).attrs['gen_ai.request.model'], 'gpt-4o');
 });
+
+test('LLM output shows tool-call arguments only when captureToolIo is on', async () => {
+  for (const [captureToolIo, expected] of [
+    [true, '[tool_call: bash {"command":"ls"}]'],
+    [false, '[tool_call: bash]'],
+  ] as const) {
+    const { rt, handlers, spans } = fakeRuntime({ captureToolIo });
+    registerLlm(rt);
+    await fire(handlers, 'turn_start', { turnIndex: 0 }, MODEL_CTX);
+    await fire(handlers, 'message_end', {
+      message: {
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'call_1', name: 'bash', arguments: { command: 'ls' } }],
+      },
+    });
+    assert.equal(firstSpan(spans).attrs['traceroot.span.output'], expected);
+  }
+});
