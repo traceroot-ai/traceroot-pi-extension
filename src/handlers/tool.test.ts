@@ -289,3 +289,40 @@ test('a blank error field is not shadowed by message (generic fallback, preceden
   // fell through to the generic fallback rather than borrowing `message`. Pin that.
   assert.equal(await toolErrorStatus({ error: '   ', message: 'boom' }), 'bash failed');
 });
+
+// pi reports a failed call as { content: [{ type: 'text', text }], details }, with neither
+// an error nor a message field.
+test('a pi tool result uses the text of its content for the status message', async () => {
+  assert.equal(
+    await toolErrorStatus({
+      content: [{ type: 'text', text: 'ENOENT: no such file or directory' }],
+      details: {},
+    }),
+    'ENOENT: no such file or directory',
+  );
+});
+
+test('error and message take precedence over the text of the content', async () => {
+  const content = [{ type: 'text', text: 'from content' }];
+  assert.equal(await toolErrorStatus({ error: 'from error', content }), 'from error');
+  assert.equal(await toolErrorStatus({ message: 'from message', content }), 'from message');
+});
+
+test('a pi tool result without any text falls back to the generic status message', async () => {
+  const image = { type: 'image', data: 'aGk=', mimeType: 'image/png' };
+  assert.equal(await toolErrorStatus({ content: [image], details: {} }), 'bash failed');
+  assert.equal(await toolErrorStatus({ content: [], details: {} }), 'bash failed');
+});
+
+test('content text stays out of the status message when tool-IO capture is off', async () => {
+  const { rt, handlers, spans } = fakeRuntime({ captureToolIo: false });
+  registerTool(rt);
+  await fire(handlers, 'tool_execution_start', { toolCallId: 'c1', toolName: 'bash', args: {} });
+  await fire(handlers, 'tool_execution_end', {
+    toolCallId: 'c1',
+    toolName: 'bash',
+    result: { content: [{ type: 'text', text: 'secret output' }], details: {} },
+    isError: true,
+  });
+  assert.equal(firstSpan(spans).status?.message, 'bash failed');
+});
