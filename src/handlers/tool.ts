@@ -13,19 +13,27 @@ import type { Runtime } from '../runtime.ts';
 import type { ToolExecutionEndEvent, ToolExecutionStartEvent } from '../types.ts';
 
 // The raw (uncapped) error string from a failed tool's result: a non-empty string
-// result, or a result object's error/message field. Returns undefined when neither is
-// present, so setErrorStatus supplies the generic "<tool> failed" fallback. Capping, the
+// result, a result object's error/message field, or the text of its content blocks, which
+// is where pi puts a failed call's error. Returns undefined when none of them has text,
+// so setErrorStatus supplies the generic "<tool> failed" fallback. Capping, the
 // surrogate-safe slice, and the capture gate all live in setErrorStatus.
 function toolErrorDetail(result: unknown): string | undefined {
   if (typeof result === 'string' && result.trim()) return result;
   if (result && typeof result === 'object') {
-    const record = result as { error?: unknown; message?: unknown };
+    const record = result as { error?: unknown; message?: unknown; content?: unknown };
     // `error` takes precedence and is TERMINAL once it is a string: a blank error is not
     // shadowed by a valid `message` (a blank error yields the generic fallback). `message`
     // is consulted only when `error` is absent or not a string. This preserves the exact
     // precedence of the prior toolErrorText.
     if (typeof record.error === 'string') return record.error.trim() ? record.error : undefined;
     if (typeof record.message === 'string' && record.message.trim()) return record.message;
+    if (Array.isArray(record.content)) {
+      const text = (record.content as Array<{ text?: unknown } | null>)
+        .map((block) => block?.text)
+        .filter((blockText) => typeof blockText === 'string')
+        .join('\n');
+      return text.trim() ? text : undefined;
+    }
   }
   return undefined;
 }
