@@ -22,19 +22,19 @@ test('package.json is the single, self-consistent dependency manifest', () => {
     dependencies: Record<string, string>;
   };
   const dep = pkg.dependencies;
-  // The OTLP exporter must stay on the 0.57.x experimental line that pairs with the
-  // stable 1.30.x SDK packages (see provider.ts); a stale lockfile previously pinned an
+  // The OTLP exporter must stay on the 0.223.x experimental line that pairs with the
+  // stable 2.12.x SDK packages (see provider.ts); a stale lockfile previously pinned an
   // older 0.53.x line, which is exactly the drift this guard prevents.
   assert.match(
     dep['@opentelemetry/exporter-trace-otlp-proto'] ?? '',
-    /^\^0\.57\./,
-    'exporter must be on the 0.57.x line',
+    /^\^0\.223\./,
+    'exporter must be on the 0.223.x line',
   );
   for (const sdkPkg of [
     '@opentelemetry/resources',
     '@opentelemetry/sdk-trace-base',
     '@opentelemetry/sdk-trace-node',
   ]) {
-    assert.match(dep[sdkPkg] ?? '', /^\^1\.30\./, `${sdkPkg} must be on the 1.30.x line`);
+    assert.match(dep[sdkPkg] ?? '', /^\^2\.12\./, `${sdkPkg} must be on the 2.12.x line`);
   }
 });
