@@ -302,6 +302,12 @@ test('a pi tool result uses the text of its content for the status message', asy
   );
 });
 
+test('error and message take precedence over the text of the content', async () => {
+  const content = [{ type: 'text', text: 'from content' }];
+  assert.equal(await toolErrorStatus({ error: 'from error', content }), 'from error');
+  assert.equal(await toolErrorStatus({ message: 'from message', content }), 'from message');
+});
+
 test('a pi tool result without any text falls back to the generic status message', async () => {
   const image = { type: 'image', data: 'aGk=', mimeType: 'image/png' };
   assert.equal(await toolErrorStatus({ content: [image], details: {} }), 'bash failed');
