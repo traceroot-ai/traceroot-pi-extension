@@ -116,3 +116,15 @@ test('redactUrlCredentials leaves harmless names, anchors and paths unchanged', 
     assert.equal(redactUrlCredentials(url), url);
   }
 });
+
+test('redactUrlCredentials hides values containing ? or # whole', () => {
+  for (const [input, expected] of [
+    ['https://host/x?authToken=FA?KE', 'https://host/x?authToken=REDACTED'],
+    ['https://host/x#authToken=FA?KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/x#authToken=FA#KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/x?a=1;authToken=FA?KE', 'https://host/x?a=1;authToken=REDACTED'],
+    ['https://host/x#/callback?token=FAKE', 'https://host/x#/callback?token=REDACTED'],
+  ] as const) {
+    assert.equal(redactUrlCredentials(input), expected);
+  }
+});

@@ -24,21 +24,25 @@ function decodeName(name: string): string {
 
 // Mask credential values in name=value pairs anywhere in the text: path, matrix (;),
 // hashbang (!), query or fragment. Only the value is replaced; all else is kept as is.
-// A slash ends a value in the path, but is part of it after ? or #. A ! can start a name
-// but never ends a value, so a secret containing one is hidden whole.
+// What ends a value depends on where it is: / ? # & ; in the path, # & ; in the query,
+// and only & ; in the fragment. A ! can start a name but never ends a value, so a secret
+// containing one is hidden whole.
+// A raw # in a query value still ends it, so ?authToken=FA#KE leaves #KE visible.
 //
 // Known limits: this scan can hide harmless values when the name sounds secret, e.g.
 // /s3/key=2026/part. We accept that, because hiding too much is safer than leaking.
 // Unlabelled tokens in a path (no name=) are not detected.
 function redactPairs(text: string): string {
   const pathEnd = text.search(/[?#]/);
+  const hash = text.indexOf('#');
   let out = '';
   let copied = 0;
   for (const match of text.matchAll(/(?<=[/?#&;!])([^/?#&;!=]+)=/g)) {
     const start = match.index + match[0].length;
     if (start < copied || !isCredentialName(decodeName(match[1]!))) continue;
     const inPath = pathEnd === -1 || start < pathEnd;
-    const stop = inPath ? /[/?#&;]/g : /[?#&;]/g;
+    const inFragment = hash !== -1 && start > hash;
+    const stop = inPath ? /[/?#&;]/g : inFragment ? /[&;]/g : /[#&;]/g;
     stop.lastIndex = start;
     const end = stop.exec(text)?.index ?? text.length;
     // Nothing to hide in an empty value or in trailing base64 padding.
