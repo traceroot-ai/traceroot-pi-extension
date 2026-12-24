@@ -72,3 +72,59 @@ test('redactUrlCredentials masks vendor-prefixed credential params but not benig
     assert.match(out, new RegExp(`${key}=hello`), `${key} is not a false positive`);
   }
 });
+
+test('redactUrlCredentials masks name=value secrets after ?, #, ! and ;', () => {
+  for (const sep of ['?', '#', '!', ';', '#/cb?', '#!/cb?', '#!']) {
+    for (const key of ['access_token', 'authToken', 'authtoken', 'clientsecret', 'clientSecret']) {
+      assert.equal(
+        redactUrlCredentials(`https://host/cb${sep}${key}=FAKE123`),
+        `https://host/cb${sep}${key}=REDACTED`,
+      );
+    }
+  }
+});
+
+test('redactUrlCredentials replaces only the secret value', () => {
+  for (const [input, expected] of [
+    [
+      'https://host/cb#access_token=FAKE/1==&state=2',
+      'https://host/cb#access_token=REDACTED&state=2',
+    ],
+    ['https://host/cb;authToken=FAKE123/next;v=1', 'https://host/cb;authToken=REDACTED/next;v=1'],
+    ['https://host/cb#access_token=FA!KE2', 'https://host/cb#access_token=REDACTED'],
+    ['https://u:FAKEPW@host/cb!authToken=FAKE123', 'https://host/cb!authToken=REDACTED'],
+    // Query re-serialisation must not encode the ; before the nested pair is masked.
+    [
+      'https://host/p?key=FAKE1&a=1;authToken=FAKE2',
+      'https://host/p?key=REDACTED&a=1%3BauthToken%3DREDACTED',
+    ],
+  ] as const) {
+    assert.equal(redactUrlCredentials(input), expected);
+  }
+});
+
+test('redactUrlCredentials leaves harmless names, anchors and paths unchanged', () => {
+  for (const url of [
+    'https://host/p?keyword=a&monkey=b&design=c',
+    'https://host/p#keyword=a&monkey=b&design=c',
+    'https://host/p;keyword=a!monkey=b;design=c',
+    'https://host/p#section-2',
+    'https://host/p#token',
+    'https://host/keyword/monkey/design',
+    'https://host/files/abKey==',
+  ]) {
+    assert.equal(redactUrlCredentials(url), url);
+  }
+});
+
+test('redactUrlCredentials hides values containing ? or # whole', () => {
+  for (const [input, expected] of [
+    ['https://host/x?authToken=FA?KE', 'https://host/x?authToken=REDACTED'],
+    ['https://host/x#authToken=FA?KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/x#authToken=FA#KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/x?a=1;authToken=FA?KE', 'https://host/x?a=1;authToken=REDACTED'],
+    ['https://host/x#/callback?token=FAKE', 'https://host/x#/callback?token=REDACTED'],
+  ] as const) {
+    assert.equal(redactUrlCredentials(input), expected);
+  }
+});
