@@ -232,11 +232,37 @@ test('validateConfig warns when enabled without a token', () => {
   assert.ok(issues.some((i) => i.path === 'token' && i.severity === 'warning'));
 });
 
-test('validateConfig warns on a non-https cloud endpoint', () => {
+test('validateConfig errors on a non-loopback http endpoint', () => {
   const issues = validateConfig(
     resolve({ enabled: true, token: 't', apiUrl: 'http://example.com' }),
   );
-  assert.ok(issues.some((i) => i.path === 'otlpEndpoint' && i.severity === 'warning'));
+  assert.ok(issues.some((i) => i.path === 'apiUrl' && i.severity === 'error'));
+  assert.ok(issues.some((i) => i.path === 'otlpEndpoint' && i.severity === 'error'));
+  assert.ok(
+    issues.every((i) => i.severity !== 'warning'),
+    'a non-loopback http endpoint is refused, not just warned about',
+  );
+});
+
+test('validateConfig errors on a non-loopback http endpoint even in local mode', () => {
+  const issues = validateConfig(
+    resolve({ enabled: true, token: 't', localMode: true, apiUrl: 'http://192.168.1.10:8000' }),
+  );
+  assert.ok(issues.some((i) => i.path === 'apiUrl' && i.severity === 'error'));
+});
+
+test('validateConfig allows loopback http endpoints', () => {
+  for (const apiUrl of ['http://localhost:8000', 'http://127.0.0.1:8000', 'http://[::1]:8000']) {
+    const issues = validateConfig(resolve({ enabled: true, token: 't', apiUrl }));
+    assert.deepEqual(issues, [], `expected no issues for ${apiUrl}`);
+  }
+});
+
+test('validateConfig allows https endpoints on any host', () => {
+  const issues = validateConfig(
+    resolve({ enabled: true, token: 't', apiUrl: 'https://collector.example.com' }),
+  );
+  assert.deepEqual(issues, []);
 });
 
 test('collectEnvIssues warns on a set-but-unrecognized boolean and on malformed metadata', () => {

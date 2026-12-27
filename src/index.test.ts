@@ -87,6 +87,25 @@ test('config issues are reported even when the issue itself disabled tracing', a
   });
 });
 
+test('a non-loopback http host is refused: no handlers, clear error on stderr', async () => {
+  await withIsolatedEnv(
+    {
+      TRACEROOT_ENABLED: 'true',
+      TRACEROOT_API_KEY: 't',
+      TRACEROOT_HOST_URL: 'http://collector.example.com',
+    },
+    async () => {
+      const { pi, events } = fakePi();
+      const stderr = await withCapturedStderr(() => entry(pi));
+      assert.deepEqual(events, [], 'tracing stays disabled — no handlers registered');
+      assert.ok(
+        stderr.some((line) => line.includes('plain http')),
+        `the refusal reason is reported on stderr; got: ${JSON.stringify(stderr)}`,
+      );
+    },
+  );
+});
+
 test('a disabled clean install stays completely silent', async () => {
   await withIsolatedEnv({}, async () => {
     const { pi, events } = fakePi();

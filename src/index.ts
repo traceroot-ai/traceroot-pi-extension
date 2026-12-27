@@ -61,6 +61,15 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   if (!config.enabled) return; // opt-in: no listeners registered when disabled
 
+  // Error-severity config issues are refusals, not warnings: a malformed URL,
+  // or a plain-http endpoint on a non-loopback host (which would send the
+  // token and payloads in cleartext). The issues were already reported above;
+  // do not initialize tracing against a configuration that was rejected.
+  if (configIssues.some((issue) => issue.severity === 'error')) {
+    warn('tracing disabled due to the config error(s) above');
+    return;
+  }
+
   const logFile =
     config.logFile ??
     (config.debug ? join(config.stateDir, 'traceroot-pi-extension.log') : undefined);
