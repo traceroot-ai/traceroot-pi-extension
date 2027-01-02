@@ -52,6 +52,8 @@ export interface UsageLike {
   output?: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /** The 1-hour part of cacheWrite, when pi reports the split (Claude 1h caching). */
+  cacheWrite1h?: number;
   totalTokens?: number;
   cost?: { total?: number } | null;
 }
