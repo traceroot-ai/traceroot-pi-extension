@@ -125,6 +125,38 @@ test('message_end reports input tokens gross of cache, because pi reports usage.
   );
 });
 
+test('message_end forwards the 1-hour cache-write split as its own attribute', async () => {
+  // Pi splits a cache write into the 5-minute total (cacheWrite) and the 1-hour
+  // part of it (cacheWrite1h). The backend prices the 1-hour part off
+  // gen_ai.usage.cache_creation.ephemeral_1h_input_tokens; without it every
+  // cache write is priced at the 5-minute rate and Claude 1h-cache costs read low.
+  const { rt, handlers, spans } = fakeRuntime();
+  registerLlm(rt);
+  await fire(handlers, 'turn_start', { turnIndex: 0 }, MODEL_CTX);
+  await fire(handlers, 'message_end', {
+    message: {
+      role: 'assistant',
+      usage: { input: 10, output: 5, cacheWrite: 1000, cacheWrite1h: 400 },
+    },
+  });
+  const attrs = firstSpan(spans).attrs;
+  assert.equal(attrs['gen_ai.usage.cache_write_input_tokens'], 1000);
+  assert.equal(attrs['gen_ai.usage.cache_creation.ephemeral_1h_input_tokens'], 400);
+});
+
+test('message_end omits the 1-hour cache-write attribute when pi reports none', async () => {
+  const { rt, handlers, spans } = fakeRuntime();
+  registerLlm(rt);
+  await fire(handlers, 'turn_start', { turnIndex: 0 }, MODEL_CTX);
+  await fire(handlers, 'message_end', {
+    message: { role: 'assistant', usage: { input: 10, output: 5, cacheWrite: 1000 } },
+  });
+  assert.equal(
+    firstSpan(spans).attrs['gen_ai.usage.cache_creation.ephemeral_1h_input_tokens'],
+    undefined,
+  );
+});
+
 test('message_end ignores non-assistant messages', async () => {
   const { rt, handlers, spans } = fakeRuntime();
   registerLlm(rt);

@@ -141,6 +141,15 @@ export function registerLlm(rt: Runtime): void {
         setAttr(entry.span, 'gen_ai.usage.cache_read_input_tokens', usage.cacheRead);
       if (usage.cacheWrite != null)
         setAttr(entry.span, 'gen_ai.usage.cache_write_input_tokens', usage.cacheWrite);
+      // The 1-hour part of the cache write is priced at a higher rate; the backend
+      // reads it from its own attribute, so forward pi's split instead of letting
+      // the whole cacheWrite be priced at the 5-minute rate.
+      if (usage.cacheWrite1h != null)
+        setAttr(
+          entry.span,
+          'gen_ai.usage.cache_creation.ephemeral_1h_input_tokens',
+          usage.cacheWrite1h,
+        );
       if (usage.totalTokens != null)
         setAttr(entry.span, 'traceroot.pi.total_tokens', usage.totalTokens);
       if (usage.cost?.total != null)
