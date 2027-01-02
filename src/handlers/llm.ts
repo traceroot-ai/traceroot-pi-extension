@@ -2,7 +2,7 @@
 // assistant message_end. Model name comes from the live per-turn ctx.model,
 // falling back to the last model_select only when the context omits it (model_select
 // fires on interactive model changes, not on a CLI --model flag — verified empirically).
-import { context, SpanKind, trace } from '@opentelemetry/api';
+import { context, SpanKind, trace, type Span } from '@opentelemetry/api';
 import { addEvent, endSpan, setAttr, setErrorStatus } from '../attributes.ts';
 import { IO_LIMITS, renderMessageContent } from '../content.ts';
 import { safeJsonTruncate } from '../json.ts';
@@ -17,6 +17,7 @@ import type {
   ModelSelectEvent,
   TurnEndEvent,
   TurnStartEvent,
+  UsageLike,
 } from '../types.ts';
 
 const PAYLOAD_MAX = 16384;
@@ -35,11 +36,29 @@ function requestMessages(payload: unknown): unknown[] | undefined {
 export function resolveModel(
   rt: Runtime,
   ctx: ExtensionContext | undefined,
-): { provider: string; id: string } | null {
+): { provider: string; id: string; api?: string } | null {
   const m = ctx?.model;
-  if (m?.provider && m?.id) return { provider: m.provider, id: m.id };
+  if (m?.provider && m?.id) return { provider: m.provider, id: m.id, ...(m.api && { api: m.api }) };
   if (rt.state.currentModel) return rt.state.currentModel;
   return null;
+}
+
+export function recordUsage(span: Span, usage: UsageLike): void {
+  // pi's usage.input leaves out cacheRead and cacheWrite. Report it gross, as
+  // gen_ai.usage.input_tokens is defined, so the backend's
+  // input - cache_read - cache_write gets the uncached count back.
+  setAttr(
+    span,
+    'gen_ai.usage.input_tokens',
+    (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0),
+  );
+  setAttr(span, 'gen_ai.usage.output_tokens', usage.output ?? 0);
+  if (usage.cacheRead != null)
+    setAttr(span, 'gen_ai.usage.cache_read_input_tokens', usage.cacheRead);
+  if (usage.cacheWrite != null)
+    setAttr(span, 'gen_ai.usage.cache_write_input_tokens', usage.cacheWrite);
+  if (usage.totalTokens != null) setAttr(span, 'traceroot.pi.total_tokens', usage.totalTokens);
+  if (usage.cost?.total != null) setAttr(span, 'traceroot.pi.cost_total', usage.cost.total);
 }
 
 export function registerLlm(rt: Runtime): void {
@@ -53,7 +72,8 @@ export function registerLlm(rt: Runtime): void {
   safeOn(rt, 'model_select', async (raw) => {
     const event = raw as ModelSelectEvent;
     if (event?.model?.provider && event?.model?.id) {
-      state.currentModel = { provider: event.model.provider, id: event.model.id };
+      const { provider, id, api } = event.model;
+      state.currentModel = { provider, id, ...(api && { api }) };
       rt.debug('model_select', state.currentModel);
     }
   });
@@ -126,26 +146,7 @@ export function registerLlm(rt: Runtime): void {
     const entry = currentLlm();
     if (!entry) return;
 
-    const usage = message.usage;
-    if (usage) {
-      // pi's usage.input leaves out cacheRead and cacheWrite. Report it gross, as
-      // gen_ai.usage.input_tokens is defined, so the backend's
-      // input - cache_read - cache_write gets the uncached count back.
-      setAttr(
-        entry.span,
-        'gen_ai.usage.input_tokens',
-        (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0),
-      );
-      setAttr(entry.span, 'gen_ai.usage.output_tokens', usage.output ?? 0);
-      if (usage.cacheRead != null)
-        setAttr(entry.span, 'gen_ai.usage.cache_read_input_tokens', usage.cacheRead);
-      if (usage.cacheWrite != null)
-        setAttr(entry.span, 'gen_ai.usage.cache_write_input_tokens', usage.cacheWrite);
-      if (usage.totalTokens != null)
-        setAttr(entry.span, 'traceroot.pi.total_tokens', usage.totalTokens);
-      if (usage.cost?.total != null)
-        setAttr(entry.span, 'traceroot.pi.cost_total', usage.cost.total);
-    }
+    if (message.usage) recordUsage(entry.span, message.usage);
     if (message.stopReason != null)
       setAttr(entry.span, 'traceroot.pi.finish_reason', message.stopReason);
     // Surface an error/aborted finish as a queryable OTel error status. Keep the status

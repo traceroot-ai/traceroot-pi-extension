@@ -18,6 +18,7 @@ export interface ContextUsage {
 export interface PiModel {
   provider?: string;
   id?: string;
+  api?: string;
 }
 
 export interface ReadonlySessionManager {
@@ -110,7 +111,9 @@ export interface AfterProviderResponseEvent {
   headers?: Record<string, string>;
 }
 export interface SessionCompactEvent {
-  compactionEntry?: { tokensBefore?: number };
+  compactionEntry?: { tokensBefore?: number; usage?: UsageLike | null };
+  /** True when another extension wrote the summary. */
+  fromExtension?: boolean;
 }
 export interface InputEvent {
   text?: string;
