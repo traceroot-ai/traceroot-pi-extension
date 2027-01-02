@@ -102,6 +102,10 @@ function recordCompactionUsage(
   if (model) {
     setAttr(span, 'gen_ai.system', model.provider);
     setAttr(span, 'gen_ai.request.model', model.id);
+  } else {
+    // Without a model name the backend cannot price the tokens, so send pi's cost.
+    const cost = usage.cost?.total;
+    if (cost != null && cost > 0) setAttr(span, 'llm.cost.total', cost);
   }
 }
 

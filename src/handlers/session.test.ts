@@ -160,6 +160,21 @@ test("compaction: an extension-written summary records only pi's cost", async ()
   });
 });
 
+test("compaction: an unknown model records tokens and pi's cost, without a name", async () => {
+  assert.deepEqual(await compactionAttrs({ usage: USAGE }, {}), {
+    'traceroot.pi.tokens_before': 7,
+    'gen_ai.usage.input_tokens': 80,
+    'gen_ai.usage.output_tokens': 20,
+    'gen_ai.usage.cache_read_input_tokens': 30,
+    'gen_ai.usage.cache_write_input_tokens': 40,
+    'traceroot.pi.total_tokens': 100,
+    'traceroot.pi.cost_total': 0.5,
+    'llm.cost.total': 0.5,
+  });
+  const free = await compactionAttrs({ usage: { ...USAGE, cost: { total: 0 } } }, {});
+  assert.ok(!('llm.cost.total' in free));
+});
+
 test('compaction: a zero cost is not reported', async () => {
   const usage = { ...USAGE, cost: { total: 0 } };
   const expected = { 'traceroot.pi.tokens_before': 7 };
