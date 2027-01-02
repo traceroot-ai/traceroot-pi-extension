@@ -22,6 +22,7 @@ export interface PiModel {
 
 export interface ReadonlySessionManager {
   getSessionFile?: () => string | undefined;
+  getSessionId?: () => string | undefined;
 }
 
 export interface ExtensionUI {

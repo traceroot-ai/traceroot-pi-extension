@@ -92,6 +92,14 @@ export function openSessionSpan(
     );
   }
   setAttr(sessionSpan, 'traceroot.pi.cwd', cwd);
+  // The backend groups traces into sessions by the session.id span attribute
+  // (or traceroot.trace.session_id); without it pi runs cannot be grouped on
+  // the Sessions page or matched back to their pi session file.
+  try {
+    setAttr(sessionSpan, 'session.id', ctx?.sessionManager?.getSessionId?.());
+  } catch {
+    /* getSessionId not available in this mode */
+  }
   const attributes = sessionAttributes(cwd);
   for (const key of Object.keys(attributes)) {
     setAttr(sessionSpan, key, attributes[key]);

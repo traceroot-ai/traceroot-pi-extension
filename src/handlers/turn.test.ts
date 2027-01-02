@@ -50,6 +50,32 @@ test('agent_start opens a session span then a turn span, stamping the prompt and
   assert.ok(rt.state.sessionSpan, 'session span is retained in state');
 });
 
+test('agent_start stamps the pi session id on the session span as session.id', async () => {
+  // The backend groups traces on the Sessions page by the session.id (or
+  // traceroot.trace.session_id) span attribute. Without it pi traces cannot be
+  // grouped or matched back to a pi session file.
+  const { rt, handlers, spans } = fakeRuntime();
+  registerTurn(rt);
+  const ctx = {
+    ...UI_CTX,
+    sessionManager: {
+      getSessionId: () => 'pi-session-123',
+      getSessionFile: () => '/w/pi-session-123.jsonl',
+    },
+  };
+  await fire(handlers, 'agent_start', {}, ctx);
+  assert.equal(spans[0]?.name, 'pi.session', 'session span opened first');
+  assert.equal(spans[0]?.attrs['session.id'], 'pi-session-123');
+});
+
+test('agent_start leaves session.id unset when the session manager has no id', async () => {
+  const { rt, handlers, spans } = fakeRuntime();
+  registerTurn(rt);
+  await fire(handlers, 'agent_start', {}, UI_CTX);
+  assert.equal(spans[0]?.name, 'pi.session', 'session span opened first');
+  assert.equal(spans[0]?.attrs['session.id'], undefined);
+});
+
 test('agent_start buffers input metadata onto the turn span and gates raw input off by default', async () => {
   const { rt, handlers, spans } = fakeRuntime({ captureFullPayload: false });
   registerTurn(rt);
