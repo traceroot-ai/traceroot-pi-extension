@@ -330,18 +330,32 @@ export function validateConfig(config: TracerootPiConfig): ConfigIssue[] {
       severity: 'warning',
     });
   }
-  if (
-    config.enabled &&
-    !config.localMode &&
-    config.otlpEndpoint.toLowerCase().startsWith('http://')
-  ) {
-    issues.push({
-      path: 'otlpEndpoint',
-      message: 'endpoint is not https; the token will be sent in cleartext',
-      severity: 'warning',
-    });
+  // Plain http to a non-loopback host would send the token and all trace
+  // payloads in cleartext, so it is refused (an error, which the entry point
+  // treats as fatal for tracing) rather than warned about. This matches the
+  // sibling traceroot plugins (dify, dsh, harbor), which reject non-loopback
+  // http outright. https anywhere, and http to a loopback host (localhost,
+  // 127.0.0.1, ::1) for local development, stay allowed.
+  for (const name of ['apiUrl', 'otlpEndpoint'] as const) {
+    if (isPlainHttp(config[name]) && !isLoopbackEndpoint(config[name])) {
+      issues.push({
+        path: name,
+        message:
+          `${name} uses plain http with a non-loopback host; the token and payloads would be sent in cleartext. ` +
+          'Use an https URL, or a loopback http host (localhost, 127.0.0.1, ::1)',
+        severity: 'error',
+      });
+    }
   }
   return issues;
+}
+
+function isPlainHttp(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 // Surface env values that were SET but not understood, so a typo (TRACEROOT_ENABLED=ture)
