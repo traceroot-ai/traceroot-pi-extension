@@ -9,7 +9,7 @@ import { basename } from 'node:path';
 const GIT_TIMEOUT_MS = 500;
 const require = createRequire(import.meta.url);
 
-function packageVersion(): string | undefined {
+export function packageVersion(): string | undefined {
   try {
     const packageJson = require('../package.json') as { version?: unknown };
     return typeof packageJson.version === 'string' ? packageJson.version : undefined;

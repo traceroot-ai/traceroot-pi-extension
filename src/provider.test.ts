@@ -49,6 +49,25 @@ test('diagLoggerFor renders Error and object arguments readably', () => {
   assert.match(seen[0] ?? '', /"retryable":true/);
 });
 
+test('initTracing creates the tracer with the package version', async () => {
+  const config = resolve({ enabled: true, token: 't', otlpEndpoint: 'http://localhost:9/x' });
+  const tracing = initTracing(config);
+  try {
+    const scope = (
+      tracing.tracer as unknown as { instrumentationLibrary?: { name: string; version?: string } }
+    ).instrumentationLibrary;
+    const pkg = JSON.parse(
+      await import('node:fs').then((fs) =>
+        fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+      ),
+    ) as { version: string };
+    assert.equal(scope?.name, '@traceroot-ai/pi-extension');
+    assert.equal(scope?.version, pkg.version);
+  } finally {
+    await tracing.provider.shutdown().catch(() => undefined);
+  }
+});
+
 test('initTracing installs the diag logger only when a sink is provided', async () => {
   const seen: string[] = [];
   const config = resolve({ enabled: true, token: 't', otlpEndpoint: 'http://localhost:9/x' });

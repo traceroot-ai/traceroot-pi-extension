@@ -7,6 +7,7 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { Resource } from '@opentelemetry/resources';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { packageVersion } from './attribution.ts';
 import { safeJsonTruncate } from './json.ts';
 import type { TracerootPiConfig } from './config.ts';
 
@@ -125,5 +126,5 @@ export function initTracing(config: TracerootPiConfig, diagSink?: DiagSink): Tra
     ],
   });
 
-  return { tracer: provider.getTracer(TRACER_NAME), provider };
+  return { tracer: provider.getTracer(TRACER_NAME, packageVersion()), provider };
 }
