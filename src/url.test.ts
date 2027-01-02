@@ -84,20 +84,31 @@ test('redactUrlCredentials masks name=value secrets after ?, #, ! and ;', () => 
   }
 });
 
-test('redactUrlCredentials replaces only the secret value', () => {
+test('redactUrlCredentials hides a secret value whole and keeps the rest readable', () => {
   for (const [input, expected] of [
+    ['https://host/x?authToken=FA?KE', 'https://host/x?authToken=REDACTED'],
+    ['https://host/x?authToken=FA#KE', 'https://host/x?authToken=REDACTED'],
+    ['https://host/x#authToken=FA?KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/x#authToken=FA#KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/x#authToken=FA;KE', 'https://host/x#authToken=REDACTED'],
+    ['https://host/cb#access_token=FA!KE2', 'https://host/cb#access_token=REDACTED'],
     [
       'https://host/cb#access_token=FAKE/1==&state=2',
       'https://host/cb#access_token=REDACTED&state=2',
     ],
-    ['https://host/cb;authToken=FAKE123/next;v=1', 'https://host/cb;authToken=REDACTED/next;v=1'],
-    ['https://host/cb#access_token=FA!KE2', 'https://host/cb#access_token=REDACTED'],
-    ['https://u:FAKEPW@host/cb!authToken=FAKE123', 'https://host/cb!authToken=REDACTED'],
-    // Query re-serialisation must not encode the ; before the nested pair is masked.
+    [
+      'https://host/p?token=FAKE1&a=b+c&token=FAKE2',
+      'https://host/p?token=REDACTED&a=b+c&token=REDACTED',
+    ],
+    ['https://host/p?access%5Ftoken=FAKE&%zz=1', 'https://host/p?access%5Ftoken=REDACTED&%zz=1'],
+    // A pair nested inside another value, and one in the path.
     [
       'https://host/p?key=FAKE1&a=1;authToken=FAKE2',
-      'https://host/p?key=REDACTED&a=1%3BauthToken%3DREDACTED',
+      'https://host/p?key=REDACTED&a=1;authToken=REDACTED',
     ],
+    ['https://host/cb;authToken=FAKE123/next?v=1', 'https://host/cb;authToken=REDACTED?v=1'],
+    ['https://host/token=?secret=FA;KE', 'https://host/token=?secret=REDACTED'],
+    ['https://u:FAKEPW@host/cb!authToken=FAKE123', 'https://host/cb!authToken=REDACTED'],
   ] as const) {
     assert.equal(redactUrlCredentials(input), expected);
   }
@@ -110,21 +121,11 @@ test('redactUrlCredentials leaves harmless names, anchors and paths unchanged', 
     'https://host/p;keyword=a!monkey=b;design=c',
     'https://host/p#section-2',
     'https://host/p#token',
+    'https://host/p?token=',
     'https://host/keyword/monkey/design',
     'https://host/files/abKey==',
+    'HTTPS://Host:443/token/a%7eb?q=x+y',
   ]) {
     assert.equal(redactUrlCredentials(url), url);
-  }
-});
-
-test('redactUrlCredentials hides values containing ? or # whole', () => {
-  for (const [input, expected] of [
-    ['https://host/x?authToken=FA?KE', 'https://host/x?authToken=REDACTED'],
-    ['https://host/x#authToken=FA?KE', 'https://host/x#authToken=REDACTED'],
-    ['https://host/x#authToken=FA#KE', 'https://host/x#authToken=REDACTED'],
-    ['https://host/x?a=1;authToken=FA?KE', 'https://host/x?a=1;authToken=REDACTED'],
-    ['https://host/x#/callback?token=FAKE', 'https://host/x#/callback?token=REDACTED'],
-  ] as const) {
-    assert.equal(redactUrlCredentials(input), expected);
   }
 });
