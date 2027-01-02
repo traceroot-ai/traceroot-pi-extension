@@ -123,7 +123,11 @@ export function registerTurn(rt: Runtime): void {
     // The final assistant message is the turn's Output panel (conversation content —
     // gated with the other Input/Output surfaces).
     const output = config.captureContent
-      ? lastAssistantText((raw as { messages?: unknown })?.messages, IO_LIMITS.turnOutput)
+      ? lastAssistantText(
+          (raw as { messages?: unknown })?.messages,
+          IO_LIMITS.turnOutput,
+          config.captureToolIo,
+        )
       : '';
     if (output) setAttr(turnSpan, 'traceroot.span.output', output);
     endSpan(turnSpan);

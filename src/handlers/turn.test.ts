@@ -361,3 +361,24 @@ test('a well-formed env parent pair produces no rejection diagnostic', async () 
   await fire(handlers, 'agent_start', {}, UI_CTX);
   assert.ok(!debugLines.some((line) => line.includes('rejected')));
 });
+
+test('turn output shows tool-call arguments only when captureToolIo is on', async () => {
+  for (const [captureToolIo, expected] of [
+    [true, '[tool_call: bash {"command":"ls"}]'],
+    [false, '[tool_call: bash]'],
+  ] as const) {
+    const { rt, handlers, spans } = fakeRuntime({ captureToolIo });
+    registerTurn(rt);
+    await fire(handlers, 'agent_start', {}, UI_CTX);
+    await fire(handlers, 'agent_end', {
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id: 'call_1', name: 'bash', arguments: { command: 'ls' } }],
+        },
+      ],
+    });
+    assert.equal(spans[1]?.name, 'pi.turn');
+    assert.equal(spans[1]?.attrs['traceroot.span.output'], expected);
+  }
+});
