@@ -25,11 +25,11 @@ interface ContentBlock {
 }
 
 // content: string | (TextContent | toolCall | image)[] -> readable string.
-// Tool-call arguments are left out when includeToolArgs is false (captureToolIo is off).
+// Tool-call arguments can hold secrets, so callers opt in (with captureToolIo).
 export function renderMessageContent(
   content: unknown,
   maxChars: number,
-  includeToolArgs = true,
+  includeToolArgs = false,
 ): string {
   if (content == null) return '';
   if (typeof content === 'string') return truncateString(content, maxChars);
@@ -75,7 +75,7 @@ export function renderToolResult(result: unknown, maxChars: number): string {
 export function lastAssistantText(
   messages: unknown,
   maxChars: number,
-  includeToolArgs = true,
+  includeToolArgs = false,
 ): string {
   if (!Array.isArray(messages)) return '';
   for (let i = messages.length - 1; i >= 0; i--) {

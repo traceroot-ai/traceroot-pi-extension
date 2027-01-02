@@ -20,7 +20,7 @@ test('renderMessageContent summarizes tool-call blocks', () => {
     { type: 'toolCall', toolName: 'bash', args: { command: 'ls' } },
   ];
   assert.equal(
-    renderMessageContent(content, 200),
+    renderMessageContent(content, 200, true),
     'let me check\n[tool_call: bash {"command":"ls"}]',
   );
 });
@@ -34,11 +34,14 @@ const PI_TOOL_CALL = {
 };
 
 test('renderMessageContent includes the arguments of a pi tool call', () => {
-  assert.equal(renderMessageContent([PI_TOOL_CALL], 200), '[tool_call: bash {"command":"ls"}]');
+  assert.equal(
+    renderMessageContent([PI_TOOL_CALL], 200, true),
+    '[tool_call: bash {"command":"ls"}]',
+  );
 });
 
-test('renderMessageContent leaves tool arguments out when asked to', () => {
-  assert.equal(renderMessageContent([PI_TOOL_CALL], 200, false), '[tool_call: bash]');
+test('renderMessageContent leaves tool arguments out by default', () => {
+  assert.equal(renderMessageContent([PI_TOOL_CALL], 200), '[tool_call: bash]');
 });
 
 test('renderMessageContent truncates with an ellipsis', () => {
