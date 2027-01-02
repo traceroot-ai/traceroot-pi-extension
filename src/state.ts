@@ -36,7 +36,7 @@ export interface SpanState {
   // Tool spans keyed by toolCallId — parallel-safe, never a single "current tool".
   toolSpans: Map<string, ToolEntry>;
 
-  currentModel: { provider: string; id: string } | null;
+  currentModel: { provider: string; id: string; api?: string } | null;
   thinkingLevel: string | null;
   lastAssistantText: string | null;
 

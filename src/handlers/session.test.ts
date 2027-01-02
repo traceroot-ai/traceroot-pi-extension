@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSpanState } from '../state.ts';
 import { raceWithTimeout, registerSession, shutdownProviderInBackground } from './session.ts';
+import { registerLlm } from './llm.ts';
 import { persistSessionTrace } from '../fork-link.ts';
 import type { Runtime } from '../runtime.ts';
 import { fakeRuntime, fire, UI_CTX } from '../test-support.ts';
@@ -81,6 +82,96 @@ test('compaction is a no-op when no session span is open', async () => {
     undefined,
     'no compaction span',
   );
+});
+
+// ---------------------------------------------------------------------------
+// session_compact — usage of the summary call
+// ---------------------------------------------------------------------------
+
+const USAGE = {
+  input: 10,
+  output: 20,
+  cacheRead: 30,
+  cacheWrite: 40,
+  totalTokens: 100,
+  cost: { total: 0.5 },
+};
+const REAL_CTX = { model: { provider: 'openai', id: 'gpt-4o', api: 'openai-responses' } };
+const VIRTUAL_CTX = { model: { provider: 'router', id: 'auto', api: 'pi-virtual' } };
+
+async function compactionAttrs(
+  event: { usage?: unknown; fromExtension?: boolean },
+  ctx?: unknown,
+): Promise<Record<string, unknown>> {
+  const { rt, handlers, spans } = fakeRuntime();
+  registerSession(rt);
+  rt.state.sessionSpan = rt.tracer.startSpan('pi.session');
+  const compactionEntry = { tokensBefore: 7, usage: event.usage };
+  await fire(
+    handlers,
+    'session_compact',
+    { compactionEntry, fromExtension: event.fromExtension ?? false },
+    ctx,
+  );
+  const span = spans.find((s) => s.name === 'pi.compaction');
+  assert.ok(span?.ended);
+  return span.attrs;
+}
+
+test('compaction: a real model records its name and tokens, input gross of cache', async () => {
+  assert.deepEqual(await compactionAttrs({ usage: USAGE }, REAL_CTX), {
+    'traceroot.pi.tokens_before': 7,
+    'gen_ai.usage.input_tokens': 80,
+    'gen_ai.usage.output_tokens': 20,
+    'gen_ai.usage.cache_read_input_tokens': 30,
+    'gen_ai.usage.cache_write_input_tokens': 40,
+    'traceroot.pi.total_tokens': 100,
+    'traceroot.pi.cost_total': 0.5,
+    'gen_ai.system': 'openai',
+    'gen_ai.request.model': 'gpt-4o',
+  });
+});
+
+test("compaction: a virtual model records only pi's cost", async () => {
+  assert.deepEqual(await compactionAttrs({ usage: USAGE }, VIRTUAL_CTX), {
+    'traceroot.pi.tokens_before': 7,
+    'llm.cost.total': 0.5,
+  });
+});
+
+test('compaction: a virtual model from the last model_select records only cost', async () => {
+  const { rt, handlers, spans } = fakeRuntime();
+  registerLlm(rt);
+  registerSession(rt);
+  rt.state.sessionSpan = rt.tracer.startSpan('pi.session');
+  await fire(handlers, 'model_select', VIRTUAL_CTX);
+  const compactionEntry = { tokensBefore: 7, usage: USAGE };
+  await fire(handlers, 'session_compact', { compactionEntry, fromExtension: false }, {});
+  assert.deepEqual(spans.find((s) => s.name === 'pi.compaction')?.attrs, {
+    'traceroot.pi.tokens_before': 7,
+    'llm.cost.total': 0.5,
+  });
+});
+
+test("compaction: an extension-written summary records only pi's cost", async () => {
+  assert.deepEqual(await compactionAttrs({ usage: USAGE, fromExtension: true }, REAL_CTX), {
+    'traceroot.pi.tokens_before': 7,
+    'llm.cost.total': 0.5,
+  });
+});
+
+test('compaction: a zero cost is not reported', async () => {
+  const usage = { ...USAGE, cost: { total: 0 } };
+  const expected = { 'traceroot.pi.tokens_before': 7 };
+  assert.deepEqual(await compactionAttrs({ usage }, VIRTUAL_CTX), expected);
+  assert.deepEqual(await compactionAttrs({ usage, fromExtension: true }, REAL_CTX), expected);
+});
+
+test('compaction: without usage only tokens_before is recorded', async () => {
+  const expected = { 'traceroot.pi.tokens_before': 7 };
+  assert.deepEqual(await compactionAttrs({}, REAL_CTX), expected);
+  assert.deepEqual(await compactionAttrs({}, VIRTUAL_CTX), expected);
+  assert.deepEqual(await compactionAttrs({ fromExtension: true }, REAL_CTX), expected);
 });
 
 // ---------------------------------------------------------------------------

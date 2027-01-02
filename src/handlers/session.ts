@@ -1,12 +1,13 @@
 // Session lifecycle: capture fork origin on start; close everything and flush on
 // shutdown. The session span itself is opened lazily in turn.ts on first agent_start.
-import { SpanKind } from '@opentelemetry/api';
+import { SpanKind, type Span } from '@opentelemetry/api';
 import { endSpan, setAttr } from '../attributes.ts';
 import { beginNewSession, closeAllOpenSpans } from '../state.ts';
 import { readSessionTrace } from '../fork-link.ts';
 import { clearWidget, setStatus, STATUS_INACTIVE } from '../ui.ts';
 import { safeOn } from '../runtime.ts';
 import type { Runtime } from '../runtime.ts';
+import { recordUsage, resolveModel } from './llm.ts';
 import type {
   ExtensionContext,
   SessionCompactEvent,
@@ -76,6 +77,32 @@ function reportFlushProblem(outcome: FlushOutcome): void {
   console.error(
     `[@traceroot-ai/pi-extension] span flush ${outcome} at session end; some spans may not have been exported`,
   );
+}
+
+// Record what the summary call used. A real model gets its name and tokens, and the
+// backend prices them. A virtual model, or a summary another extension wrote, has no
+// name we can trust, so only pi's own cost is reported.
+// Known limitation: provider routers (such as OpenRouter auto) are ordinary models to
+// pi, so they are recorded under the router's name, not the model that answered.
+function recordCompactionUsage(
+  rt: Runtime,
+  span: Span,
+  event: SessionCompactEvent,
+  ctx: ExtensionContext | undefined,
+): void {
+  const usage = event?.compactionEntry?.usage;
+  if (!usage) return;
+  const model = resolveModel(rt, ctx);
+  if (event.fromExtension || model?.api === 'pi-virtual') {
+    const cost = usage.cost?.total;
+    if (cost != null && cost > 0) setAttr(span, 'llm.cost.total', cost);
+    return;
+  }
+  recordUsage(span, usage);
+  if (model) {
+    setAttr(span, 'gen_ai.system', model.provider);
+    setAttr(span, 'gen_ai.request.model', model.id);
+  }
 }
 
 export function registerSession(rt: Runtime): void {
@@ -177,7 +204,7 @@ export function registerSession(rt: Runtime): void {
     );
   });
 
-  safeOn(rt, 'session_compact', async (raw) => {
+  safeOn(rt, 'session_compact', async (raw, rawCtx) => {
     const event = raw as SessionCompactEvent;
     const tokensBefore = event?.compactionEntry?.tokensBefore ?? 0;
     // Open lazily if before_compact never fired, so the compaction still records.
@@ -191,6 +218,7 @@ export function registerSession(rt: Runtime): void {
       );
     }
     setAttr(span, 'traceroot.pi.tokens_before', tokensBefore);
+    recordCompactionUsage(rt, span, event, rawCtx as ExtensionContext | undefined);
     endSpan(span);
     state.compactionSpan = null;
   });
